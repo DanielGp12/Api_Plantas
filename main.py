@@ -3,12 +3,11 @@ from fastapi.middleware.cors import CORSMiddleware
 import tensorflow as tf
 import numpy as np
 from PIL import Image
-import io, json
+import io, json, os
 
 # ─────────────────────────────
-# APP
-# ─────────────────────────────
-app = FastAPI(title="API Clasificación de Plantas")
+# FASTAPI APP
+app = FastAPI()
 
 app.add_middleware(
     CORSMiddleware,
@@ -18,37 +17,72 @@ app.add_middleware(
 )
 
 # ─────────────────────────────
-# CARGAR MODELO Y CLASES
-# ─────────────────────────────
-model = tf.keras.models.load_model("cnn_plantas.h5")
+# CARGAR MODELO CNN
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 
-with open("class_names.json") as f:
-    class_names = json.load(f)
+MODEL_PATH = os.path.join(BASE_DIR, "cnn_plantas.h5")
+CLASS_NAMES_PATH = os.path.join(BASE_DIR, "class_names.json")
 
-# ─────────────────────────────
-# PREPROCESS
-# ─────────────────────────────
-def preprocess_image(image: Image.Image):
-    image = image.resize((224, 224))  # AJUSTA si tu CNN usa otro tamaño
-    image = np.array(image) / 255.0
-    image = np.expand_dims(image, axis=0)
-    return image
+model = tf.keras.models.load_model(MODEL_PATH)
+
+with open(CLASS_NAMES_PATH, "r", encoding="utf-8") as f:
+    CLASS_NAMES = json.load(f)
+
+print("✅ Modelo y clases cargados correctamente")
 
 # ─────────────────────────────
-# ENDPOINT
+# FUNCIÓN DE PREDICCIÓN
+
+def predict_disease(img: Image.Image):
+    try:
+        # Detectar tamaño de entrada del modelo
+        input_shape = model.input_shape  # (None, H, W, C)
+        _, h, w, _ = input_shape
+        target_size = (w or 224, h or 224)
+
+        img = img.resize(target_size)
+        arr = np.array(img).astype(np.float32) / 255.0
+
+        if arr.ndim == 2:
+            arr = np.stack([arr, arr, arr], axis=-1)
+
+        arr = np.expand_dims(arr, axis=0)
+
+        preds = model.predict(arr)
+        preds = preds[0]
+
+        idx = int(np.argmax(preds))
+        confidence = float(preds[idx])
+
+        if isinstance(CLASS_NAMES, list):
+            disease = CLASS_NAMES[idx]
+        elif isinstance(CLASS_NAMES, dict):
+            inv = {int(v): k for k, v in CLASS_NAMES.items()}
+            disease = inv.get(idx, str(idx))
+        else:
+            disease = str(idx)
+
+        return disease, confidence
+
+    except Exception as e:
+        print("❌ Error en predict_disease:", e)
+        return "unknown", 0.0
+
 # ─────────────────────────────
+# ENDPOINT PRINCIPAL
 @app.post("/predict")
 async def predict(file: UploadFile = File(...)):
-    image_bytes = await file.read()
-    image = Image.open(io.BytesIO(image_bytes)).convert("RGB")
+    try:
+        image_bytes = await file.read()
+        img = Image.open(io.BytesIO(image_bytes)).convert("RGB")
 
-    tensor = preprocess_image(image)
-    preds = model.predict(tensor)[0]
+        disease, confidence = predict_disease(img)
 
-    idx = int(np.argmax(preds))
-    confidence = float(preds[idx])
+        return {
+            "disease": disease,
+            "confidence": round(confidence, 4)
+        }
 
-    return {
-        "class": class_names[idx],
-        "confidence": confidence
-    }
+    except Exception as e:
+        print("❌ Error en /predict:", e)
+        return {"error": str(e)}
