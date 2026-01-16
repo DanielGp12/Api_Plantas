@@ -51,6 +51,7 @@ Resolución uniforme y etiquetas bien definidas
 Este dataset es considerado un estándar académico para clasificación de enfermedades en plantas.
 
 🗂️ Estructura del proyecto
+```
 📦 proyecto
  ┣ 📂 __pycache__/
  ┣ 📄 principal.py
@@ -58,7 +59,7 @@ Este dataset es considerado un estándar académico para clasificación de enfer
  ┣ 📄 class_names.json
  ┣ 📄 requisitos.txt
  ┗ 📄 README.md
-
+```
 📄 Descripción de archivos
 Archivo	Descripción
 principal.py	Código principal de la API FastAPI
